@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>弹球游戏 - 完美平衡版</title>
+    <style>
+        body { background: #1a1a1a; color: white; text-align: center; font-family: sans-serif; }
+        canvas { background: #000; border: 5px solid #444; display: block; margin: 20px auto; box-shadow: 0 0 30px #000; }
+        .info { font-size: 28px; color: #0f0; margin: 10px; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="info">积分: <span id="sc">0</span></div>
+    <canvas id="c" width="400" height="650"></canvas>
+    <p>操作：[←] [→] | 提示：发射轨道现在有单向门了</p>
+
+    <script>
+        var canvas = document.getElementById('c');
+        var ctx = canvas.getContext('2d');
+        var scDisplay = document.getElementById('sc');
+
+        var score = 0;
+        // 初始位置：发射轨道底部
+        var ball = { x: 380, y: 600, vx: 0, vy: -18, r: 8 }; 
+        var leftDown = false, rightDown = false;
+        var leftAngle = 0.2, rightAngle = -0.2;
+
+        var gravity = 0.25;
+        var friction = 0.99;
+
+        // 挡板属性
+        var pWidth = 100, pHeight = 12;
+        var leftPaddlePos = { x: 80, y: 580 };
+        var rightPaddlePos = { x: 320, y: 580 };
+
+        // 机关数据
+        var circles = [
+            { x: 100, y: 150, r: 25, c: "#ff0066", s: 50 },
+            { x: 300, y: 150, r: 25, c: "#ff0066", s: 50 },
+            { x: 200, y: 250, r: 30, c: "#00ffff", s: 100 }
+        ];
+
+        var triangles = [
+            { p1: {x: 180, y: 350}, p2: {x: 220, y: 350}, p3: {x: 200, y: 390}, c: "#ffcc00", s: 80 },
+            { p1: {x: 0, y: 100}, p2: {x: 80, y: 0}, p3: {x: 0, y: 0}, c: "#444" },
+            { p1: {x: 400, y: 100}, p2: {x: 320, y: 0}, p3: {x: 400, y: 0}, c: "#444" }
+        ];
+
+        window.onkeydown = function(e) {
+            if(e.keyCode == 37) leftDown = true;
+            if(e.keyCode == 39) rightDown = true;
+        };
+        window.onkeyup = function(e) {
+            if(e.keyCode == 37) leftDown = false;
+            if(e.keyCode == 39) rightDown = false;
+        };
+
+        // 碰撞函数
+        function getDistToRotatedRect(ballX, ballY, rX, rY, rW, rH, rAngle, isLeft) {
+            var dx = ballX - rX; var dy = ballY - rY;
+            var cos = Math.cos(-rAngle); var sin = Math.sin(-rAngle);
+            var rotX = dx * cos - dy * sin; var rotY = dx * sin + dy * cos;
+            var rectX = isLeft ? 0 : -rW; var rectY = -rH / 2;
+            var distX = Math.max(0, rectX - rotX, rotX - (rectX + rW));
+            var distY = Math.max(0, rectY - rotY, rotY - (rectY + rH));
+            return Math.sqrt(distX * distX + distY * distY);
+        }
+
+        function getDistToSegment(px, py, x1, y1, x2, y2) {
+            var l2 = (x1-x2)*(x1-x2) + (y1-y2)*(y1-y2);
+            if (l2 == 0) return {d: Math.sqrt((px-x1)*(px-x1) + (py-y1)*(py-y1))};
+            var t = Math.max(0, Math.min(1, ((px-x1)*(x2-x1) + (py-y1)*(y2-y1)) / l2));
+            var closeX = x1 + t * (x2-x1);
+            var closeY = y1 + t * (y2-y1);
+            return { d: Math.sqrt((px-closeX)*(px-closeX) + (py-closeY)*(py-closeY)), x: closeX, y: closeY };
+        }
+
+        function main() {
+            ball.vy += gravity;
+            ball.x += ball.vx;
+            ball.y += ball.vy;
+
+            // --- 核心修复：发射轨道逻辑 ---
+            // 右侧挡墙 (x=360)，防止球从主场滚回发射道
+            if (ball.x > 360) {
+                // 如果球在主球场掉落 (y > 150)，被360这堵墙挡住
+                if (ball.y > 150 && ball.x < 370 && ball.vx > 0) {
+                    ball.vx *= -1;
+                    ball.x = 359;
+                }
+                // 右外墙反弹
+                if (ball.x > 390) { ball.vx = -Math.abs(ball.vx); ball.x = 389; }
+            }
+
+            // 顶部和左侧墙壁
+            if(ball.x < 10) { ball.vx = Math.abs(ball.vx); ball.x=11; }
+            if(ball.y < 10) { ball.vy = Math.abs(ball.vy); ball.y=11; }
+
+            // 下方漏斗：引导球去挡板，而不是去发射道
+            if(ball.y > 450) {
+                if(ball.x < 80) { ball.vx += 1; ball.x=81; }
+                if(ball.x > 320 && ball.x < 360) { ball.vx -= 1.5; ball.x=319; }
+            }
+
+            // 机关碰撞
+            circles.forEach(b => {
+                let dx = ball.x - b.x; let dy = ball.y - b.y;
+                let dist = Math.sqrt(dx*dx + dy*dx); // 修正拼写错误
+                if (Math.sqrt(dx*dx + dy*dy) < ball.r + b.r) {
+                    let angle = Math.atan2(dy, dx);
+                    ball.vx = Math.cos(angle) * 9;
+                    ball.vy = Math.sin(angle) * 9;
+                    score += b.s; scDisplay.innerText = score;
+                }
+            });
+
+            triangles.forEach(t => {
+                let lines = [ [t.p1, t.p2], [t.p2, t.p3], [t.p3, t.p1] ];
+                lines.forEach(line => {
+                    let res = getDistToSegment(ball.x, ball.y, line[0].x, line[0].y, line[1].x, line[1].y);
+                    if(res.d < ball.r) {
+                        let dx = ball.x - res.x; let dy = ball.y - res.y;
+                        let angle = Math.atan2(dy, dx);
+                        let speed = Math.sqrt(ball.vx*ball.vx + ball.vy*ball.vy);
+                        ball.vx = Math.cos(angle) * speed * 1.1; // 增加一点弹性
+                        ball.vy = Math.sin(angle) * speed * 1.1;
+                        ball.x = res.x + (ball.r + 2) * Math.cos(angle);
+                        ball.y = res.y + (ball.r + 2) * Math.sin(angle);
+                    }
+                });
+            });
+
+            // 挡板逻辑
+            if(leftDown) { if(leftAngle > -0.6) leftAngle -= 0.3; } else { if(leftAngle < 0.2) leftAngle += 0.15; }
+            if(rightDown) { if(rightAngle < 0.6) rightAngle += 0.3; } else { if(rightAngle > -0.2) rightAngle -= 0.15; }
+
+            var distL = getDistToRotatedRect(ball.x, ball.y, leftPaddlePos.x, leftPaddlePos.y, pWidth, pHeight, leftAngle, true);
+            if(distL < ball.r && ball.vy > -2) {
+                if(leftDown) { ball.vy = -12; ball.vx += 2; score += 10; } 
+                else { ball.vy *= -0.5; ball.x += 2; }
+                ball.y -= 10;
+            }
+
+            var distR = getDistToRotatedRect(ball.x, ball.y, rightPaddlePos.x, rightPaddlePos.y, pWidth, pHeight, rightAngle, false);
+            if(distR < ball.r && ball.vy > -2) {
+                if(rightDown) { ball.vy = -12; ball.vx -= 2; score += 10; } 
+                else { ball.vy *= -0.5; ball.x -= 2; }
+                ball.y -= 10;
+            }
+
+            // 掉落重置
+            if(ball.y > 650) {
+                ball.x = 380; ball.y = 600; ball.vx = 0; ball.vy = -18; // 重新从发射道开始
+                score = 0; scDisplay.innerText = score;
+            }
+
+            // 绘图
+            ctx.clearRect(0, 0, 400, 650);
+            
+            // 画发射道隔断墙 (x=360)
+            ctx.strokeStyle = "#555"; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.moveTo(360, 650); ctx.lineTo(360, 150); ctx.stroke();
+
+            // 画漏斗
+            ctx.strokeStyle = "#444"; ctx.lineWidth = 10;
+            ctx.beginPath(); ctx.moveTo(0, 450); ctx.lineTo(80, 580);
+            ctx.moveTo(360, 450); ctx.lineTo(320, 580); ctx.stroke();
+
+            // 障碍物和球
+            circles.forEach(b => {
+                ctx.fillStyle = b.c; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill();
+            });
+            triangles.forEach(t => {
+                ctx.fillStyle = t.c; ctx.beginPath(); ctx.moveTo(t.p1.x, t.p1.y); ctx.lineTo(t.p2.x, t.p2.y); ctx.lineTo(t.p3.x, t.p3.y); ctx.fill();
+            });
+
+            ctx.save(); ctx.translate(leftPaddlePos.x, leftPaddlePos.y); ctx.rotate(leftAngle); ctx.fillStyle = "#0f0"; ctx.fillRect(0, -pHeight/2, pWidth, pHeight); ctx.restore();
+            ctx.save(); ctx.translate(rightPaddlePos.x, rightPaddlePos.y); ctx.rotate(rightAngle); ctx.fillStyle = "#0f0"; ctx.fillRect(-pWidth, -pHeight/2, pWidth, pHeight); ctx.restore();
+            
+            ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, 7); ctx.fill();
+
+            requestAnimationFrame(main);
+        }
+        main();
+    </script>
+</body>
+</html>
